@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+from unittest.mock import patch
+
 import pytest
 
 from data_designer.config.run_config import JinjaRenderingEngine
@@ -472,3 +474,16 @@ def test_empty_dict_iterable_reported_as_culprit():
 
     msg = str(exc_info.value)
     assert "data (resolved to empty collection)" in msg
+
+
+@pytest.mark.parametrize("environment_class", [UserTemplateSandboxEnvironment, NativeJinjaSandboxEnvironment])
+def test_template_is_compiled_once(environment_class):
+    env = environment_class(allowed_references=["name"])
+
+    with patch.object(env, "compile", wraps=env.compile) as compile_spy:
+        rendered = [
+            env.render_template("Hi {{ name }}", {"name": name}, skip_template_validation=True) for name in "ab"
+        ]
+
+    assert rendered == ["Hi a", "Hi b"]
+    assert compile_spy.call_count == 1

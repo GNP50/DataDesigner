@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from functools import partial, wraps
+from functools import lru_cache, partial, wraps
 from typing import Any
 
 from jinja2 import meta
@@ -115,6 +115,9 @@ def is_jinja_template(user_template: str) -> bool:
     return False
 
 
+TEMPLATE_CACHE_SIZE = 128
+
+
 class UserTemplateSandboxEnvironment(ImmutableSandboxedEnvironment):
     """Defines a robust environment for rendering Gretel's Jinja2 subset.
 
@@ -199,6 +202,9 @@ class UserTemplateSandboxEnvironment(ImmutableSandboxedEnvironment):
 
         ## Cut out all but approved Jinja filters
         self.filters = {k: v for k, v in self.filters.items() if k in ALLOWED_JINJA_FILTERS}
+
+        # ``from_string`` compiles on every call, and a column renders the same template once per row.
+        self._compile_template = lru_cache(maxsize=TEMPLATE_CACHE_SIZE)(self.from_string)
 
     def getattr(self, obj: Any, attribute: str) -> Any:
         # When enabled, prefer dict key lookup over attribute access so that
@@ -393,7 +399,7 @@ class UserTemplateSandboxEnvironment(ImmutableSandboxedEnvironment):
         record = sanitize_record(record)
 
         try:
-            template = self.from_string(user_template)
+            template = self._compile_template(user_template)
             rendered_text = template.render(record)
         except SecurityError:
             raise UserTemplateError("Non-permitted operations in Jinja template.")
@@ -458,6 +464,7 @@ class NativeJinjaSandboxEnvironment(ImmutableSandboxedEnvironment):
         self.allowed_references = allowed_references if allowed_references else []
         self._prefer_dict_key_access = prefer_dict_key_access
         self.filters["jsonpath"] = jsonpath_jinja_filter
+        self._compile_template = lru_cache(maxsize=TEMPLATE_CACHE_SIZE)(self.from_string)
 
     def getattr(self, obj: Any, attribute: str) -> Any:
         if self._prefer_dict_key_access and isinstance(obj, dict) and attribute in obj:
@@ -487,7 +494,7 @@ class NativeJinjaSandboxEnvironment(ImmutableSandboxedEnvironment):
             self.validate_template(user_template)
 
         try:
-            template = self.from_string(user_template)
+            template = self._compile_template(user_template)
             return template.render(record)
         except SecurityError as exception:
             raise UserTemplateError("Non-permitted operations in Jinja template.") from exception
