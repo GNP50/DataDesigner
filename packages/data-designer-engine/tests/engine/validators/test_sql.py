@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+import data_designer.lazy_heavy_imports as lazy
 from data_designer.config.utils.code_lang import CodeLang
 from data_designer.config.validator_params import CodeValidatorParams
 from data_designer.engine.validators.sql import SQLValidator
@@ -58,3 +59,13 @@ def test_sql_validator_handles_lint_exception() -> None:
         result = sql_validator.run_validation([{"sql": "SELECT 1"}])
     assert not result.data[0].is_valid
     assert "Exception during SQL parsing" in result.data[0].error_messages
+
+
+def test_sql_validator_builds_lint_config_once() -> None:
+    sql_validator = SQLValidator(CodeValidatorParams(code_lang=CodeLang.SQL_ANSI))
+    get_config = lazy.sqlfluff.api.simple.get_simple_config
+    with patch("sqlfluff.api.simple.get_simple_config", wraps=get_config) as get_config_spy:
+        result = sql_validator.run_validation([{"sql": "SELECT 1"}, {"sql": "NOT SQL"}])
+        sql_validator.run_validation([{"sql": "SELECT 2"}])
+    assert [row.is_valid for row in result.data] == [True, False]
+    assert get_config_spy.call_count == 1

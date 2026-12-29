@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
+from typing import TYPE_CHECKING
 
 import data_designer.lazy_heavy_imports as lazy
 from data_designer.config.utils.code_lang import CodeLang
 from data_designer.config.validator_params import CodeValidatorParams
 from data_designer.engine.validators.base import BaseValidator, ValidationOutput, ValidationResult
+
+if TYPE_CHECKING:
+    from sqlfluff.core import FluffConfig
 
 sqlfluff_logger = logging.getLogger("sqlfluff")
 sqlfluff_logger.setLevel(logging.WARNING)
@@ -18,6 +23,14 @@ sqlfluff_logger.setLevel(logging.WARNING)
 class SQLValidator(BaseValidator):
     def __init__(self, config: CodeValidatorParams):
         self.config = config
+
+    @functools.cached_property
+    def _lint_config(self) -> FluffConfig:
+        # Only parsing errors (PRS) are reported below, so no lint rule has to run. Building this once also
+        # avoids reloading the dialect and the sqlfluff configuration for every record.
+        return lazy.sqlfluff.api.simple.get_simple_config(
+            dialect=CodeLang.parse_dialect(self.config.code_lang), exclude_rules=["all"]
+        )
 
     def run_validation(self, data: list[dict]) -> ValidationResult:
         df = lazy.pd.DataFrame(data)
@@ -37,10 +50,7 @@ class SQLValidator(BaseValidator):
 
     def _validate_query(self, content: str) -> ValidationResult:
         try:
-            result = lazy.sqlfluff.lint(
-                content,
-                dialect=CodeLang.parse_dialect(self.config.code_lang),
-            )
+            result = lazy.sqlfluff.lint(content, config=self._lint_config)
             prs_errors = [res for res in result if res["code"].startswith("PRS")]
             error_messages = "\n".join([f"{error['code']}: {error['description']}" for error in prs_errors])
             decimal_pattern = re.compile(r"DECIMAL\(\d+\)")
