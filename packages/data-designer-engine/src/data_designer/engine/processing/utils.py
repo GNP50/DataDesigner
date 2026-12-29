@@ -100,20 +100,18 @@ def deserialize_json_values(data):
             - The original object (if there is no deserialization to perform)
 
     """
-    # Create a deep copy to avoid mutating the original data
-    data_copy = copy.deepcopy(data)
-
+    # Lists and dictionaries are rebuilt below, so only values returned as they are need a copy.
     # Case 1: Single string input
-    if isinstance(data_copy, str):
+    if isinstance(data, str):
         try:
-            return json.loads(data_copy)
+            return json.loads(data)
         except json.JSONDecodeError:
-            return data_copy
+            return data
 
     # Case 2: List of strings input
-    elif isinstance(data_copy, list):
+    elif isinstance(data, list):
         result = []
-        for item in data_copy:
+        for item in data:
             if isinstance(item, str):
                 try:
                     result.append(json.loads(item))
@@ -125,9 +123,9 @@ def deserialize_json_values(data):
         return result
 
     # Case 3: Dictionary input with potential nested JSON strings
-    elif isinstance(data_copy, dict):
+    elif isinstance(data, dict):
         result = {}
-        for key, value in data_copy.items():
+        for key, value in data.items():
             if isinstance(value, str):
                 try:
                     result[key] = json.loads(value)
@@ -137,12 +135,12 @@ def deserialize_json_values(data):
                 # Recursively process nested dictionaries and lists
                 result[key] = deserialize_json_values(value)
             else:
-                result[key] = value
+                result[key] = copy.deepcopy(value)
         return result
 
     # Fallback for other data types
     else:
-        return data_copy
+        return copy.deepcopy(data)
 
 
 def prepare_template_context(data: Any) -> Any:

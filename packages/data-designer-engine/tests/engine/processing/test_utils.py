@@ -306,3 +306,13 @@ def test_dataframe_to_records_keeps_numeric_datetime_and_nested_values() -> None
     assert records[1]["when"] is lazy.pd.NaT
     assert records[1]["nested"] == ["a", None]
     assert records[1]["text"] == "None"
+
+
+def test_deserialize_json_values_does_not_share_mutable_values_with_the_input() -> None:
+    data = {"tags": {"a"}, "nested": [{"values": {1}}]}
+
+    result = deserialize_json_values(data)
+    result["tags"].add("b")
+    result["nested"][0]["values"].add(2)
+
+    assert data == {"tags": {"a"}, "nested": [{"values": {1}}]}
